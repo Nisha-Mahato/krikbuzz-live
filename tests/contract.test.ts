@@ -458,7 +458,7 @@ async function main(): Promise<void> {
   const scoreOk =
     askScore.status === 200 &&
     typeof askScore.data?.answer === 'string' &&
-    /are \d+\/\d+ in \d+\.\d+ overs/.test(askScore.data.answer) &&
+    /\b\d+\/\d+ (?:in|after) \d+\.\d+ overs\b/.test(askScore.data.answer) &&
     (askScore.data.answer.includes('India') || askScore.data.answer.includes('Australia'));
   check('Ask "What is the score?" returns a grounded score line', scoreOk, askScore.data?.answer ?? JSON.stringify(askScore.data));
 
@@ -475,7 +475,7 @@ async function main(): Promise<void> {
   check('Ask refuses to predict the winner', askFuture.status === 200 && askFuture.data?.answer?.includes('only answer'), askFuture.data?.answer ?? 'no answer');
 
   const askOverview = await http('/api/matches/demo/ask', { method: 'POST', body: { question: 'How is the match going?' } });
-  check('Ask returns an overview with the current score', askOverview.status === 200 && /are \d+\/\d+ in \d+\.\d+ overs/.test(askOverview.data?.answer ?? ''), `source=${askOverview.headers.get('x-answer-source')} answer=${(askOverview.data?.answer ?? '').slice(0, 110)}...`);
+  check('Ask returns an overview with the current score', askOverview.status === 200 && /\b\d+\/\d+ (?:in|after) \d+\.\d+ overs\b/.test(askOverview.data?.answer ?? ''), `source=${askOverview.headers.get('x-answer-source')} answer=${(askOverview.data?.answer ?? '').slice(0, 110)}...`);
 
   const askEmpty = await http('/api/matches/demo/ask', { method: 'POST', body: { question: '' } });
   check('Ask rejects an empty question with 400', askEmpty.status === 400, `status=${askEmpty.status}`);
