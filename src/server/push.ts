@@ -53,6 +53,14 @@ export interface WicketPushInput {
   overs: string;
 }
 
+export interface PushSendResult {
+  configured: boolean;
+  total: number;
+  sent: number;
+  removed: number;
+  errors: { status: number | null; message: string }[];
+}
+
 interface SubscriptionRow {
   id: string;
   endpoint: string;
@@ -60,46 +68,63 @@ interface SubscriptionRow {
   auth: string;
 }
 
+async function sendPayloadToAll(payload: Record<string, unknown>): Promise<PushSendResult> {
+  const result: PushSendResult = { configured, total: 0, sent: 0, removed: 0, errors: [] };
+  if (!configured) {
+    result.errors.push({ status: null, message: 'VAPID keys are not configured on the server.' });
+    return result;
+  }
+  const subs = await query<SubscriptionRow>(
+    'SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE match_id = $1',
+    [MATCH_ID]
+  );
+  result.total = subs.rows.length;
+  const body = JSON.stringify(payload);
+
+  for (const row of subs.rows) {
+    try {
+      await webPush.sendNotification(
+        { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+        body,
+        { TTL: 600, urgency: 'high' }
+      );
+      result.sent += 1;
+      await query('UPDATE push_subscriptions SET last_success_at = now() WHERE id = $1', [row.id]);
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? null;
+      const message = (err as Error).message || 'Push delivery failed';
+      if (status === 404 || status === 410) {
+        await query('DELETE FROM push_subscriptions WHERE id = $1', [row.id]);
+        result.removed += 1;
+      } else {
+        console.warn(`[push] delivery failed (${status ?? 'network'}): ${message}`);
+      }
+      result.errors.push({ status, message });
+    }
+  }
+  return result;
+}
+
 /**
  * Fan-out a wicket notification to every browser that opted in. Fire-and-forget from the simulator so
  * a slow or dead push endpoint can never delay the live ball feed. Expired endpoints (404/410) are pruned.
  */
-export async function sendWicketPush(input: WicketPushInput): Promise<{ sent: number; removed: number }> {
-  if (!configured) return { sent: 0, removed: 0 };
-  const result = await query<SubscriptionRow>(
-    'SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE match_id = $1',
-    [MATCH_ID]
-  );
-  if (result.rows.length === 0) return { sent: 0, removed: 0 };
-
+export async function sendWicketPush(input: WicketPushInput): Promise<PushSendResult> {
   const how = input.wicketType === 'caught' ? 'caught' : input.wicketType === 'lbw' ? 'lbw' : 'bowled';
-  const payload = JSON.stringify({
+  return sendPayloadToAll({
     title: `Wicket! ${input.dismissed}`,
     body: `${input.dismissed} ${how} b ${input.bowler}. ${input.battingTeamName} ${input.runs}/${input.wickets} after ${input.overs} overs.`,
     url: '/',
     tag: `krikbuzz-wicket-${input.seq}`
   });
+}
 
-  let sent = 0;
-  let removed = 0;
-  for (const row of result.rows) {
-    try {
-      await webPush.sendNotification(
-        { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
-        payload,
-        { TTL: 600, urgency: 'high' }
-      );
-      sent += 1;
-      await query('UPDATE push_subscriptions SET last_success_at = now() WHERE id = $1', [row.id]);
-    } catch (err) {
-      const status = (err as { statusCode?: number }).statusCode;
-      if (status === 404 || status === 410) {
-        await query('DELETE FROM push_subscriptions WHERE id = $1', [row.id]);
-        removed += 1;
-      } else {
-        console.warn(`[push] delivery failed (${status ?? 'network'}): ${(err as Error).message}`);
-      }
-    }
-  }
-  return { sent, removed };
+/** Admin-only diagnostic: deliver an immediate test notification to every subscribed browser. */
+export async function sendTestPush(): Promise<PushSendResult> {
+  return sendPayloadToAll({
+    title: 'Krikbuzz test alert',
+    body: 'Wicket alerts are working. You will get a notification like this on every wicket.',
+    url: '/',
+    tag: `krikbuzz-test-${Date.now()}`
+  });
 }
