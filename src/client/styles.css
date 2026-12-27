@@ -1,0 +1,137 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply min-h-screen bg-pitch-950 font-sans text-white antialiased;
+    background-image:
+      radial-gradient(1100px 620px at 88% -12%, rgba(168, 230, 63, 0.14), transparent 62%),
+      radial-gradient(900px 520px at -12% 12%, rgba(56, 189, 248, 0.1), transparent 58%),
+      radial-gradient(800px 500px at 50% 120%, rgba(245, 158, 11, 0.06), transparent 60%),
+      linear-gradient(180deg, #050c0a 0%, #07120f 45%, #050c0a 100%);
+    background-attachment: fixed;
+  }
+
+  button,
+  a,
+  input,
+  textarea,
+  select,
+  [tabindex] {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 focus-visible:ring-offset-2 focus-visible:ring-offset-pitch-950;
+  }
+
+  ::selection {
+    background: rgba(168, 230, 63, 0.3);
+    color: #fff;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-white/[0.07] bg-pitch-850/80 shadow-card backdrop-blur-sm;
+  }
+
+  .card-pad {
+    @apply p-4 sm:p-5;
+  }
+
+  .eyebrow {
+    @apply flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-white/45;
+  }
+
+  .btn {
+    @apply inline-flex select-none items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply bg-lime-400 text-pitch-950 shadow-[0_12px_30px_-14px_rgba(168,230,63,0.8)] hover:bg-lime-300 disabled:hover:bg-lime-400;
+  }
+
+  .btn-secondary {
+    @apply border border-white/10 bg-white/[0.04] text-white hover:bg-white/[0.08];
+  }
+
+  .btn-ghost {
+    @apply text-white/70 hover:bg-white/[0.06] hover:text-white;
+  }
+
+  .field {
+    @apply w-full rounded-xl border border-white/10 bg-pitch-950/70 px-3.5 py-2.5 text-sm text-white placeholder:text-white/30 transition focus:border-lime-400/60;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-white/70;
+  }
+
+  .skeleton {
+    @apply relative overflow-hidden rounded-lg bg-white/[0.06];
+  }
+
+  .skeleton::after {
+    content: '';
+    @apply absolute inset-0 animate-shimmer bg-gradient-to-r from-transparent via-white/[0.07] to-transparent;
+    background-size: 800px 100%;
+  }
+
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+  }
+
+  .scroll-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .scroll-thin::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+  }
+
+  .pitch-grid {
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+}
+
+@layer utilities {
+  .safe-bottom {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .text-shadow-glow {
+    text-shadow: 0 0 28px rgba(168, 230, 63, 0.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

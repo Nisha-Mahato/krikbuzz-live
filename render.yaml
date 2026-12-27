@@ -1,0 +1,47 @@
+# Render Blueprint — always-on Docker web service + managed PostgreSQL.
+# Set the sync:false secrets in the Render dashboard after creating the Blueprint.
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "8080"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: krikbuzz-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: TRUST_PROXY
+        value: "true"
+      # Single instance: no Redis needed; the leader lock still prevents duplicate simulation.
+      - key: SIM_LEADER_LOCK
+        value: "true"
+      - key: ADMIN_EMAIL
+        value: admin@krikbuzz.dev
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: FAN_EMAIL
+        value: fan@krikbuzz.dev
+      - key: FAN_PASSWORD
+        sync: false
+      # Set these two in the dashboard to enable the LLM, or leave blank for deterministic fallbacks.
+      - key: LLM_PROVIDER
+        value: groq
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+
+databases:
+  - name: krikbuzz-db
+    plan: free
+    databaseName: krikbuzz
+    user: krikbuzz
