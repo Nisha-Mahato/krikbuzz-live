@@ -32,7 +32,7 @@ import {
 } from './validation';
 import { askMatch } from './ask';
 import { moderateMessage } from './moderation';
-import { pushConfigured, pushPublicKey, removePushSubscription, savePushSubscription } from './push';
+import { pushConfigured, pushPublicKey, removePushSubscription, savePushSubscription, sendTestPush } from './push';
 import type { RealtimeHub } from './hub';
 import type { Simulator } from './simulator';
 import type {
@@ -63,23 +63,33 @@ interface UserRow {
 
 interface SlidingLimiter {
   hit(key: string): boolean;
+  isLimited(key: string): boolean;
+  reset(key: string): void;
 }
 
 function createLimiter(limit: number, windowMs: number): SlidingLimiter {
   const buckets = new Map<string, number[]>();
   let lastSweep = Date.now();
+
+  const prune = (arr: number[], now: number): void => {
+    while (arr.length > 0 && now - arr[0] >= windowMs) arr.shift();
+  };
+
+  const sweep = (now: number): void => {
+    if (now - lastSweep <= windowMs) return;
+    for (const [k, arr] of buckets) {
+      prune(arr, now);
+      if (arr.length === 0) buckets.delete(k);
+    }
+    lastSweep = now;
+  };
+
   return {
     hit(key: string): boolean {
       const now = Date.now();
-      if (now - lastSweep > windowMs) {
-        for (const [k, arr] of buckets) {
-          while (arr.length > 0 && now - arr[0] >= windowMs) arr.shift();
-          if (arr.length === 0) buckets.delete(k);
-        }
-        lastSweep = now;
-      }
+      sweep(now);
       const arr = buckets.get(key) ?? [];
-      while (arr.length > 0 && now - arr[0] >= windowMs) arr.shift();
+      prune(arr, now);
       if (arr.length >= limit) {
         buckets.set(key, arr);
         return false;
@@ -87,12 +97,27 @@ function createLimiter(limit: number, windowMs: number): SlidingLimiter {
       arr.push(now);
       buckets.set(key, arr);
       return true;
+    },
+    isLimited(key: string): boolean {
+      const now = Date.now();
+      sweep(now);
+      const arr = buckets.get(key);
+      if (!arr) return false;
+      prune(arr, now);
+      if (arr.length === 0) buckets.delete(key);
+      return arr.length >= limit;
+    },
+    reset(key: string): void {
+      buckets.delete(key);
     }
   };
 }
 
 const signupLimiter = createLimiter(60, 10 * 60_000);
 const askLimiter = createLimiter(config.askRateLimitPerMinute, 60_000);
+// Brute-force protection: failed logins only, cleared on a successful login for that account.
+const loginAccountLimiter = createLimiter(8, 15 * 60_000);
+const loginIpLimiter = createLimiter(40, 15 * 60_000);
 
 function clientKey(req: Request): string {
   return req.user ? `u:${req.user.id}` : `ip:${req.ip ?? 'unknown'}`;
@@ -209,6 +234,14 @@ export function registerRoutes(app: Express, deps: { hub: RealtimeHub; simulator
         }
         throw err;
       }
+      const ipKey = `ip:${req.ip ?? 'unknown'}`;
+      const accountKey = `acct:${req.ip ?? 'unknown'}:${input.email}`;
+      if (loginAccountLimiter.isLimited(accountKey) || loginIpLimiter.isLimited(ipKey)) {
+        res.setHeader('Retry-After', '900');
+        res.status(429).json(errorBody('Too many failed login attempts. Please wait 15 minutes and try again.', 'LOGIN_RATE_LIMIT'));
+        return;
+      }
+
       const found = await query<UserRow>(
         'SELECT id, email, name, role, password_hash FROM users WHERE email = $1',
         [input.email]
@@ -216,9 +249,12 @@ export function registerRoutes(app: Express, deps: { hub: RealtimeHub; simulator
       const row = found.rows[0];
       const valid = row ? await verifyPassword(input.password, row.password_hash ?? '') : false;
       if (!row || !valid) {
+        loginAccountLimiter.hit(accountKey);
+        loginIpLimiter.hit(ipKey);
         res.status(401).json(errorBody('Invalid email or password.'));
         return;
       }
+      loginAccountLimiter.reset(accountKey);
       const user: PublicUser = toPublicUser(row);
       res.status(200).json({ token: signToken(user), user });
     })
@@ -551,6 +587,16 @@ export function registerRoutes(app: Express, deps: { hub: RealtimeHub; simulator
       }
       await removePushSubscription(req.user!.id, endpoint);
       res.json({ ok: true });
+    })
+  );
+
+  app.post(
+    '/api/push/test',
+    requireAuth,
+    requireAdmin,
+    ah(async (_req, res) => {
+      const result = await sendTestPush();
+      res.json(result);
     })
   );
 

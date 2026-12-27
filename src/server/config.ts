@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -32,10 +33,15 @@ const nodeEnv = process.env.NODE_ENV ?? 'development';
 const isProduction = nodeEnv === 'production';
 const isTest = nodeEnv === 'test' || process.env.VITEST === 'true';
 
-const devJwtSecret = 'krikbuzz-local-development-secret-change-before-production-0123456789';
-const jwtSecret = process.env.JWT_SECRET || (isProduction ? '' : devJwtSecret);
+const configuredJwtSecret = process.env.JWT_SECRET || '';
+// Never fall back to a fixed secret: production must configure one, development gets an ephemeral
+// per-process secret so tokens cannot be forged with a value known from source code.
+const jwtSecret = configuredJwtSecret || (isProduction ? '' : crypto.randomBytes(32).toString('hex'));
 if (!jwtSecret || jwtSecret.length < 32) {
   throw new Error('JWT_SECRET must be set to at least 32 characters (required in production).');
+}
+if (!configuredJwtSecret && !isProduction) {
+  console.warn('[config] JWT_SECRET is not set; using an ephemeral random secret for this development process.');
 }
 
 const databaseUrl =
