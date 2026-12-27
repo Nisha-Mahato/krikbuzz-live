@@ -35,7 +35,7 @@ The live deployment runs on Railway with PostgreSQL, Redis, Groq (`qwen/qwen3.8-
 
 | Item | Status | How it is verified |
 |---|---|---|
-| M1 Auth and roles | Done | bcrypt hashes, JWT, server-side role checks, seeded fan/admin; signup ignores a supplied `role`; failed logins are rate-limited (8 per account/IP and 40 per IP per 15 minutes, reset on success). Contract checks: 11 auth checks. |
+| M1 Auth and roles | Done | bcrypt hashes, JWT, server-side role checks, seeded fan/admin; signup ignores a supplied `role`; failed logins are rate-limited (8 per account and 40 per IP per 15 minutes; the account counter is keyed on the normalized email so a rotating IP cannot reset it, and a successful login clears it). Contract checks: 11 auth checks. |
 | M2 Live feed and data model | Done | Every ball persisted with monotonic `seq`; correct runs/wickets/legal balls/run rate. 25 engine unit tests. |
 | M3 Realtime + reconnect | Done | WS fan-out, replay `since`, dedupe, state snapshot; contract reconnect checks; 50-client load test. |
 | M4 Predictions + leaderboard | Done | Server window logic, `FOR SHARE`/`FOR UPDATE` locking, unique constraint, idempotent per-over scoring, live leaderboard. Contract test completes an over and verifies 10/3/0. |

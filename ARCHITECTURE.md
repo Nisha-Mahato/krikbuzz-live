@@ -387,7 +387,7 @@ Assume 100,000 concurrent sockets distributed over instances, all on the same li
 - Signup strips extra fields and hard-codes `fan`.
 - All inputs validated with Zod; JSON body limit 32 KB; parameterized SQL everywhere.
 - Helmet CSP (`script-src 'self'`, no inline script; `connect-src` allows same-origin WS), no `x-powered-by`, no-store on API responses.
-- Auth, Ask and chat rate limits. Failed logins are counted per IP+account (8 per 15 minutes) and per IP (40 per 15 minutes); a successful login clears that account's failure counter. Chat moderation before insert.
+- Auth, Ask and chat rate limits. Failed logins are counted per account (8 per 15 minutes, keyed on the normalized email so rotating source IPs cannot reset the budget) and per IP (40 per 15 minutes) to slow password spraying; a successful login clears that account's failure counter. Counters are in-process, so with N replicas the effective per-account budget is 8*N. Chat moderation before insert.
 - JWT signing has no fixed fallback: production refuses to start without `JWT_SECRET` (>=32 chars); development without it uses an ephemeral random secret per process.
 - No secrets in the repository; `.env` is ignored. `X-Answer-Source` is the only AI metadata exposed to the browser.
 - Known limitation: auth and Ask rate limits are in-process, so with multiple instances each instance has its own budget. Add an edge/Redis limiter for hostile traffic.

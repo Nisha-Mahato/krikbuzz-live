@@ -234,8 +234,10 @@ export function registerRoutes(app: Express, deps: { hub: RealtimeHub; simulator
         }
         throw err;
       }
+      // The account key is the normalized email only, so a rotating source IP cannot reset the
+      // per-account failure budget. The IP key still throttles spraying across many accounts.
       const ipKey = `ip:${req.ip ?? 'unknown'}`;
-      const accountKey = `acct:${req.ip ?? 'unknown'}:${input.email}`;
+      const accountKey = `acct:${input.email}`;
       if (loginAccountLimiter.isLimited(accountKey) || loginIpLimiter.isLimited(ipKey)) {
         res.setHeader('Retry-After', '900');
         res.status(429).json(errorBody('Too many failed login attempts. Please wait 15 minutes and try again.', 'LOGIN_RATE_LIMIT'));
