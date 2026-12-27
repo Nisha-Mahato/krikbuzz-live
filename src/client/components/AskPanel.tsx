@@ -1,6 +1,40 @@
-import { FormEvent, useRef, useState } from 'react';
-import { AlertCircle, Send, ShieldCheck, Sparkles } from 'lucide-react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { AlertCircle, Mic, MicOff, Send, ShieldCheck, Sparkles } from 'lucide-react';
 import * as api from '../api';
+
+interface SpeechResultLike {
+  isFinal: boolean;
+  0?: { transcript?: string };
+}
+interface SpeechEventLike {
+  resultIndex: number;
+  results: ArrayLike<SpeechResultLike>;
+}
+interface SpeechErrorLike {
+  error: string;
+}
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: SpeechEventLike) => void) | null;
+  onerror: ((event: SpeechErrorLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
 
 interface AskPanelProps {
   token: string | null;
@@ -32,22 +66,121 @@ export function AskPanel({ token }: AskPanelProps): JSX.Element {
   const [entries, setEntries] = useState<QAEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
+  const [voiceSupported, setVoiceSupported] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const idRef = useRef(0);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
-  const run = async (raw: string): Promise<void> => {
+  useEffect(() => {
+    setVoiceSupported(Boolean(getSpeechRecognitionCtor()));
+    return () => {
+      try {
+        recognitionRef.current?.abort();
+      } catch {
+        // already stopped
+      }
+      try {
+        window.speechSynthesis?.cancel();
+      } catch {
+        // speech synthesis unavailable
+      }
+    };
+  }, []);
+
+  const run = async (raw: string, speakAnswer = false): Promise<void> => {
     const q = raw.trim();
     if (q.length < 2 || loading) return;
     setLoading(true);
     setError(null);
+    setVoiceError(null);
     try {
       const result = await api.askMatch(q, token);
       idRef.current += 1;
       setEntries((prev) => [{ id: idRef.current, question: q, answer: result.answer, source: result.source }, ...prev].slice(0, 3));
       setQuestion('');
+      if (speakAnswer && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const utterance = new SpeechSynthesisUtterance(result.answer);
+          utterance.lang = 'en-IN';
+          utterance.rate = 1.02;
+          window.speechSynthesis.speak(utterance);
+        } catch {
+          // Speaking the answer is best-effort only.
+        }
+      }
     } catch (err) {
       setError((err as Error).message || 'Could not get an answer right now.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const startListening = (): void => {
+    if (loading) return;
+    setVoiceError(null);
+    if (listening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      setVoiceError('Voice input is not supported in this browser. Try Chrome or Edge.');
+      return;
+    }
+    try {
+      const recognition = new Ctor();
+      recognitionRef.current = recognition;
+      recognition.lang = 'en-IN';
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+      let finalTranscript = '';
+      let latestTranscript = '';
+
+      recognition.onresult = (event) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const res = event.results[i];
+          const text = res?.[0]?.transcript ?? '';
+          if (res?.isFinal) finalTranscript += text;
+          else interim += text;
+        }
+        const combined = `${finalTranscript} ${interim}`.trim();
+        if (combined) {
+          latestTranscript = combined;
+          setQuestion(combined.slice(0, 400));
+        }
+      };
+      recognition.onerror = (event) => {
+        setListening(false);
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          setVoiceError('Microphone permission was blocked. Allow microphone access and tap the mic again.');
+        } else if (event.error === 'no-speech') {
+          setVoiceError('I did not hear anything. Tap the mic and try again.');
+        } else if (event.error !== 'aborted') {
+          setVoiceError('Voice input failed. Please try again.');
+        }
+      };
+      recognition.onend = () => {
+        setListening(false);
+        recognitionRef.current = null;
+        const transcript = (finalTranscript || latestTranscript).trim();
+        if (transcript) {
+          setQuestion(transcript.slice(0, 400));
+          void run(transcript, true);
+        }
+      };
+      recognition.start();
+      setListening(true);
+    } catch {
+      setListening(false);
+      setVoiceError('Voice input could not start. Please try again.');
     }
   };
 
@@ -156,6 +289,27 @@ export function AskPanel({ token }: AskPanelProps): JSX.Element {
           enterKeyHint="send"
           aria-describedby="ask-help"
         />
+        {voiceSupported ? (
+          <button
+            type="button"
+            onClick={startListening}
+            disabled={loading}
+            aria-label={listening ? 'Stop listening' : 'Ask by voice'}
+            aria-pressed={listening}
+            title={listening ? 'Listening — tap to stop' : 'Ask by voice'}
+            className={`btn h-[42px] w-[42px] shrink-0 !px-0 ${
+              listening
+                ? 'border border-amber-400/40 bg-amber-400/15 text-amber-200'
+                : 'btn-secondary'
+            }`}
+          >
+            {listening ? (
+              <MicOff className="h-4 w-4 animate-pulse" aria-hidden="true" />
+            ) : (
+              <Mic className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+        ) : null}
         <button
           type="submit"
           className="btn btn-primary h-[42px] shrink-0 !px-4"
@@ -170,8 +324,20 @@ export function AskPanel({ token }: AskPanelProps): JSX.Element {
           <span className="hidden sm:inline">Ask</span>
         </button>
       </form>
+      {listening ? (
+        <p className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold text-amber-200/90" role="status" aria-live="polite">
+          <span className="h-1.5 w-1.5 animate-soft-pulse rounded-full bg-amber-300" aria-hidden="true" />
+          Listening… speak your question. Tap the mic again to stop.
+        </p>
+      ) : null}
+      {voiceError ? (
+        <p className="mt-2 flex items-start gap-2 rounded-xl border border-amber-400/20 bg-amber-400/[0.07] px-3 py-2 text-xs font-medium text-amber-100" role="alert">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          {voiceError}
+        </p>
+      ) : null}
       <p id="ask-help" className="mt-2 text-[11px] text-white/30">
-        Try one of these:
+        Try one of these{voiceSupported ? ' — or tap the mic to ask out loud' : ''}:
       </p>
       <div className="mt-1.5 flex flex-wrap gap-1.5">
         {SUGGESTIONS.map((suggestion) => (

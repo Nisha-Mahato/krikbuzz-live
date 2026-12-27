@@ -1,9 +1,11 @@
 import { LogIn, LogOut, Radio, UserPlus, Wifi, WifiOff } from 'lucide-react';
 import type { ConnectionState } from '../hooks/useMatchStream';
 import type { PublicUser } from '../../shared/types';
+import { WicketAlertsButton } from './WicketAlertsButton';
 
 interface HeaderProps {
   user: PublicUser | null;
+  token: string | null;
   authReady: boolean;
   connection: ConnectionState;
   onOpenAuth: (mode: 'login' | 'signup') => void;
@@ -35,7 +37,7 @@ function LogoMark(): JSX.Element {
   );
 }
 
-export function Header({ user, authReady, connection, onOpenAuth, onLogout }: HeaderProps): JSX.Element {
+export function Header({ user, token, authReady, connection, onOpenAuth, onLogout }: HeaderProps): JSX.Element {
   const meta = CONNECTION_META[connection];
   return (
     <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-pitch-950/85 backdrop-blur-xl">
@@ -73,6 +75,8 @@ export function Header({ user, authReady, connection, onOpenAuth, onLogout }: He
             )}
             <span>{meta.label}</span>
           </span>
+
+          <WicketAlertsButton token={token} user={user} authReady={authReady} onRequireAuth={onOpenAuth} />
 
           {user ? (
             <div className="flex items-center gap-1.5">

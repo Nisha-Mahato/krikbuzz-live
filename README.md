@@ -2,8 +2,10 @@
 
 A real-time cricket match centre built for the Round 2 Full Stack brief: a mobile-first React client, an Express + `ws` API, PostgreSQL persistence, a restart-safe ball simulator for the always-live `demo` match, over predictions with a live leaderboard, AI-moderated fan chat, and an AI layer that is only allowed to speak from stored match data.
 
-**Live URL:** _not yet deployed from this workspace — no hosting/GitHub credentials were available in the build environment. See [Deploy](#deploy). The app is fully built and running locally on port 8080._
-**Repository:** _local Git repository in this workspace; add your remote and push._
+**Live URL:** https://krikbuzz-live-production-ace1d535.up.railway.app/
+**Repository:** https://github.com/NamAnurag/krikbuzz-live
+
+The live deployment runs on Railway with PostgreSQL, Redis, Groq (`qwen/qwen3.8-27b`) and two app replicas.
 
 ---
 
@@ -13,9 +15,10 @@ A real-time cricket match centre built for the Round 2 Full Stack brief: a mobil
 - **Ball-by-ball feed** with a grounded one-line read for each ball (AI when configured, deterministic template otherwise).
 - **Predictions** for the next over's runs bucket (`0-5`, `6-10`, `11+`), locked server-side on the first ball, scored 10/3/0 after the over, with a live leaderboard.
 - **Fan chat** with 5-messages-per-10-seconds rate limiting, real-time fan-out, and AI + word-list moderation (English, Hindi, Hinglish).
-- **Ask the match** — deterministic, SQL-grounded answers about score, players, overs, wickets and leaderboard, plus guardrails against hallucination and prompt injection.
+- **Ask the match** — deterministic, SQL-grounded answers about score, players, overs, wickets and leaderboard, plus guardrails against hallucination and prompt injection. In Chrome/Edge, tap the microphone to ask by voice and hear the grounded answer read back.
 - **PWA** with an offline scorecard snapshot, installable manifest, and cached app shell.
 - **AI innings summary** with three highlights when each innings ends, persisted on the innings row.
+- **Wicket push notifications** — opt in with the bell button in the header; the service worker shows a browser notification for each wicket, including when the tab is in the background.
 - **Admin-only simulator nudge** at `POST /api/matches/:id/simulate`.
 
 ## Stack
@@ -26,6 +29,7 @@ A real-time cricket match centre built for the Round 2 Full Stack brief: a mobil
 - PostgreSQL (`pg`) for users, balls, predictions, chat, innings and simulator state.
 - Redis pub/sub optional for multi-instance WebSocket fan-out; PostgreSQL advisory locks elect one simulator leader.
 - Groq or Gemini via env, with strict timeouts, a per-minute call budget, and non-AI fallbacks for every feature.
+- `web-push` with VAPID for wicket notifications; browser Web Speech API for voice Ask (no server dependency).
 
 ## Feature status
 
@@ -36,12 +40,13 @@ A real-time cricket match centre built for the Round 2 Full Stack brief: a mobil
 | M3 Realtime + reconnect | Done | WS fan-out, replay `since`, dedupe, state snapshot; contract reconnect checks; 50-client load test. |
 | M4 Predictions + leaderboard | Done | Server window logic, `FOR SHARE`/`FOR UPDATE` locking, unique constraint, idempotent per-over scoring, live leaderboard. Contract test completes an over and verifies 10/3/0. |
 | M5 Fan chat | Done | Realtime WS fan-out; sliding-window rate limit (429); AI moderation cascade with multilingual word list (422). 56 moderation tests + contract checks. |
-| M6 AI | Done | Async commentary after broadcast, templates on timeout/limit; grounded Ask engine; validator + fallbacks. Wiring verified against a fake Groq-compatible server; no real API key was available. |
+| M6 AI | Done | Live Groq (`qwen/qwen3.8-27b`) verified on Railway: overview returned `X-Answer-Source: llm` and live ball commentary arrived with `source=ai`. Grounding validator, templates and prompt-injection refusals unit/contract tested. |
 | M7 Product quality | Done | Mobile-first UI, bottom navigation, loading/empty/error states, focus rings, labels, `aria-live` score, auth dialog focus trap, offline snapshot. Browser QA passed desktop + mobile with minor issues fixed. |
-| G1 Redis pub/sub | Done | Two app instances on :8080/:8081 with Redis; 25 clients each; every ball delivered to all 50. |
-| G2 AI innings summary | Done | Innings-end job writes/broadcasts exactly 3 validated highlights; template fallback. Verified end-to-end with fake LLM. |
+| G1 Redis pub/sub | Done | Verified two ways: two local instances with Redis (50/50 delivery), and the live Railway deployment running 2 replicas with Redis — 50/50 clients, 0 missing, worst spread 41 ms. |
+| G2 AI innings summary | Done | Innings-end job writes/broadcasts exactly 3 validated highlights; template fallback. End-to-end wiring verified with a fake Groq-compatible server. |
 | Bonus: offline PWA scorecard | Done | Service worker + manifest + localStorage snapshot of scorecard and last 20 balls. |
-| Bonus: push notifications for wickets | Not built | Listed as a next step; not claimed. |
+| Bonus: push notifications for wickets | Done in code | Web Push + VAPID: bell toggle in header, `push_subscriptions` table, service-worker `push` handler, per-wicket fan-out with expired-endpoint cleanup. APIs verified; set VAPID keys and allow notifications in the browser. |
+| Bonus: voice "Ask the match" | Done | Web Speech API mic in the Ask panel (Chrome/Edge): speech-to-text fills and submits the question, then reads the grounded answer aloud. Graceful fallback hides the mic on unsupported browsers. |
 
 ## Quick start (local)
 
@@ -90,11 +95,12 @@ Copy `.env.example` to `.env`. The important variables:
 | `SIM_LEADER_LOCK` | PostgreSQL advisory-lock leader election so only one instance simulates. Set `false` for a single-instance deployment if desired. |
 | `REDIS_URL` | Optional. When set, ball/event fan-out goes through Redis pub/sub so multiple instances serve their own sockets. |
 | `LLM_PROVIDER` | `groq`, `gemini` or `none`. Blank auto-detects from whichever key is set. |
-| `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_BASE_URL` | Groq OpenAI-compatible endpoint. |
+| `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_BASE_URL` | Groq OpenAI-compatible endpoint. Default model is `qwen/qwen3.8-27b`; `llama-3.1-8b-instant` is retired and returns 404. |
 | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_BASE_URL` | Gemini generateContent endpoint. |
 | `LLM_MAX_CALLS_PER_MINUTE` | Global in-process budget; 60% reserved for commentary, 40% for Ask/moderation/summary. Default 18. |
 | `LLM_TIMEOUT_MS` | Per-call timeout (default 4500 ms). |
 | `LLM_*_ENABLED` | Per-feature switches. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Wicket push notifications. Generate a pair with `npx web-push generate-vapid-keys`. Leave blank to disable and hide the bell button. |
 | `TRUST_PROXY` | Set `true` behind one reverse proxy so Express sees client IPs for auth rate limiting. |
 
 No secrets are sent to the client. The browser only receives the public `X-Answer-Source` header on Ask responses.
@@ -119,6 +125,9 @@ All JSON. Bearer auth is `Authorization: Bearer <token>`. Errors are `{ "error":
 | `POST /api/matches/:id/chat` | Bearer | `{text}` (1–280 chars) → `201 {"message":{...}}`; rate limited `429`; moderation `422` |
 | `POST /api/matches/:id/ask` | optional | `{question}` → `{"answer":"..."}`. Response header `X-Answer-Source: data\|template\|llm\|refusal` |
 | `POST /api/matches/:id/simulate` | Bearer admin | Bowls the next demo ball immediately and broadcasts it → `200 {"ball":{...}}`; fan `403`, anonymous `401` |
+| `GET /api/push/key` | — | `{ "enabled": boolean, "publicKey": string \| null }` for the browser PushManager |
+| `POST /api/push/subscribe` | Bearer | `{endpoint, keys:{p256dh,auth}}` → `201 {"ok":true}` |
+| `POST /api/push/unsubscribe` | Bearer | `{endpoint}` → `{"ok":true}` |
 
 Match IDs other than `demo` return 404. Prediction `over` numbers are **1-based** everywhere (`over: 1` is the first over).
 
@@ -186,22 +195,34 @@ BASE_URL=https://your-app npm run test:contract
 BASE_URL=https://your-app npm run loadtest -- --clients 50 --balls 6 --reconnect
 ```
 
-### Results from this workspace (2026-12-27, local build)
+### Results — live (Railway) and local
+
+**Live deployment:** `https://krikbuzz-live-production-ace1d535.up.railway.app/` — Railway, PostgreSQL, Redis, Groq `qwen/qwen3.8-27b`, **2 replicas**.
+
+- **Live contract test:** **57 / 57 checks passed** against the public HTTPS URL (same suite as below). An earlier run showed 55/57 because the test assumed no ball could arrive between its REST call and WS connect; the server correctly replayed it. The test now waits for a genuinely live, scorecard-carrying ball.
+- **Live 50-client load test (2 replicas, Redis):** 50/50 clients connected and synced in 799 ms; 6/6 balls delivered to all 50 clients, **0 missing**, worst arrival spread **41 ms** (limit 1000 ms), worst `sentAt → receive` **126 ms**; reconnect replay `[1192, 1193]` passed.
+- **Live real Groq:** Ask overview returned `X-Answer-Source: llm` with a grounded score/player answer; live ball commentary arrived with `source=ai`. The default model in earlier drafts (`llama-3.1-8b-instant`) is retired on Groq and returns 404; the code default is now `qwen/qwen3.8-27b`.
+- **Push APIs (local build):** `GET /api/push/key` returned `enabled:true` with the VAPID public key; authenticated subscribe → `201 {"ok":true}`; unsubscribe → `{"ok":true}`; malformed subscribe → 400. The service worker imports `push-handler.js`.
+
+**Local checks:**
 
 - **Unit tests:** 109 passed / 109 (`tests/engine.test.ts` 25, `tests/ask.test.ts` 28, `tests/moderation.test.ts` 56).
-- **Contract test:** **57 / 57 checks passed** against `http://127.0.0.1:8080`. Covers health, signup/login/role escalation, duplicate signup, balls ordering, WS live message, reconnect replay with no duplicates, state snapshot, prediction creation/duplicate/lock, fan vs admin simulate, scoring 10/3/0 with over-run recalculation, no double scoring, leaderboard order, chat realtime/history/rate limit/moderation in English and Hinglish and Devanagari, grounded Ask, injection refusal, unsupported refusal, empty question.
-- **50-client load test:** 50/50 clients delivered every observed ball (5 balls), **0 missing**, worst arrival spread **4 ms** (limit 1000 ms), worst same-host `sentAt → receive` **5 ms**. Reconnect test replayed `[795, 796]` in order — PASS.
-- **Redis two-instance test:** instances on :8080 and :8081 with `REDIS_URL`, 25 clients on each; 3 balls delivered 50/50 each, cross-instance spread 1–2 ms; only one instance held the simulator lock.
-- **AI wiring test (fake Groq-compatible server):** grounded commentary accepted and persisted as `ai`; grounded overview accepted with `X-Answer-Source: llm`; invented `99`/`Virat Kohli` rejected → `template`; non-word-list abuse blocked by LLM (`422`); clean message allowed; AI innings summary with 3 highlights broadcast.
-- **Real-provider call:** not executed here because no Groq/Gemini key was available. The request/response paths were exercised against a fake server speaking the Groq chat-completions shape; Gemini uses the same `callLlm` boundary and has template fallbacks.
+- **Contract test:** 57/57 against `http://127.0.0.1:8080`. Covers health, signup/login/role escalation, duplicate signup, balls ordering, WS live message, reconnect replay with no duplicates, state snapshot, prediction creation/duplicate/lock, fan vs admin simulate, scoring 10/3/0 with over-run recalculation, no double scoring, leaderboard order, chat realtime/history/rate limit/moderation in English and Hinglish and Devanagari, grounded Ask, injection refusal, unsupported refusal, empty question.
+- **Local 50-client load test:** 50/50, **0 missing**, worst spread 4 ms; reconnect replayed `[795, 796]` in order.
+- **Local Redis two-instance test:** instances on :8080 and :8081 with `REDIS_URL`, 25 clients on each; 3 balls delivered 50/50 each, cross-instance spread 1–2 ms; only one instance held the simulator lock.
+- **AI wiring test (fake Groq-compatible server):** grounded commentary accepted/persisted as `ai`; grounded overview accepted with `X-Answer-Source: llm`; invented `99`/`Virat Kohli` rejected → `template`; non-word-list abuse blocked by LLM (`422`); clean message allowed; AI innings summary with 3 highlights broadcast.
 
-These results are local; re-run the contract and load scripts against your deployed URL before submitting.
+### Bonus features
+
+**Wicket push notifications.** In `Header`, the bell button calls `GET /api/push/key`; if VAPID keys are configured it requests browser notification permission, subscribes through the service worker `PushManager`, and posts the subscription to `POST /api/push/subscribe`. When the simulator stores a wicket, `sendWicketPush` fans out a Web Push message to every stored subscription (fire-and-forget, never blocks the ball feed) and removes endpoints that return 404/410. `public/push-handler.js` is imported into the generated Workbox service worker and shows the notification; clicking it focuses/opens the app.
+
+**Voice Ask.** In Chrome or Edge, the Ask panel shows a microphone button. It uses the browser Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`) to turn speech into the question, submits it automatically, and reads the grounded answer back with `speechSynthesis`. If the browser lacks the API the mic is simply hidden; no server dependency or extra key is needed.
 
 ### AI usage log
 
 - **Build:** Code, tests, UI design and documentation were produced with an AI coding assistant from the brief and the constraints in this task. Every file is readable TypeScript/React/SQL; no generated minified source is checked in.
-- **Runtime AI:** Optional Groq or Gemini for commentary wording, chat moderation, overview phrasing and innings summaries. The product never depends on an LLM being available: 109 unit tests and the full contract suite pass with `LLM_PROVIDER=none`.
-- **Verification:** A fake OpenAI-compatible server was used to test the real HTTP provider path end to end (see results). It is not committed. No real provider key or paid tier was used in this workspace.
+- **Runtime AI:** Groq `qwen/qwen3.8-27b` on the live Railway deployment for commentary wording, chat moderation, overview phrasing and innings summaries. The product never depends on an LLM being available: 109 unit tests and the full contract suite also pass with `LLM_PROVIDER=none`, which is how it was developed locally.
+- **Verification:** The live Groq path was verified from this workspace: an overview question returned `X-Answer-Source: llm` with a grounded answer, and live ball commentary arrived with `source=ai`. A fake OpenAI-compatible server (not committed) was used earlier to test rejection of invented numbers/names, moderation blocking, and the AI innings summary. The retired model name `llama-3.1-8b-instant` was caught during live testing and replaced with `qwen/qwen3.8-27b`.
 - **No secrets:** `.env` is ignored; `.env.example` holds placeholders only. The local `.env` uses generated development values and local DB credentials.
 
 ## Deploy
@@ -222,14 +243,37 @@ For two app instances, start a second container of the same image on another hos
 
 `render.yaml` defines a Docker web service + PostgreSQL database. Create a new Blueprint from the GitHub repo, set `ADMIN_PASSWORD`, `FAN_PASSWORD` and optionally `GROQ_API_KEY` / `GEMINI_API_KEY` in the dashboard, then deploy. Use an always-on instance type: free instances sleep, which stops the simulator and breaks the live-link requirement. For two instances, provision Render Key Value (Redis), set `REDIS_URL`, and scale to two instances.
 
-### Option C — Railway / Fly.io / a VPS
+### Option C — Railway (the live deployment)
 
-- Deploy the repository with the included `Dockerfile`.
-- Attach a managed PostgreSQL database and set `DATABASE_URL` (add `sslmode=require` if required).
-- Set `JWT_SECRET`, `ADMIN_PASSWORD`, `FAN_PASSWORD`, `NODE_ENV=production`, `TRUST_PROXY=true`.
-- Optional: attach Redis and set `REDIS_URL`; add a WebSocket-capable proxy/LB on port 8080.
-- Health check: `GET /api/health`.
-- Keep it running at least until 31 Jan.
+1. Create a Railway project from `NamAnurag/krikbuzz-live` (Dockerfile detected automatically).
+2. Add **PostgreSQL** and **Redis** services.
+3. Set app variables:
+
+```env
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+REDIS_URL=${{Redis.REDIS_URL}}
+JWT_SECRET=<64 hex chars>
+NODE_ENV=production
+PORT=8080
+TRUST_PROXY=true
+SIM_LEADER_LOCK=true
+ADMIN_EMAIL=admin@krikbuzz.dev
+ADMIN_PASSWORD=Admin@12345
+FAN_EMAIL=fan@krikbuzz.dev
+FAN_PASSWORD=Fan@12345
+LLM_PROVIDER=groq
+GROQ_API_KEY=<your key>
+GROQ_MODEL=qwen/qwen3.8-27b
+VAPID_PUBLIC_KEY=<from npx web-push generate-vapid-keys>
+VAPID_PRIVATE_KEY=<from npx web-push generate-vapid-keys>
+VAPID_SUBJECT=mailto:you@example.com
+```
+
+4. **Settings → Networking → Generate Domain**, port `8080`.
+5. **Settings → Scale → Regions & Replicas** → set **2** replicas (one simulator leader, both hubs on Redis).
+6. Health check: `GET /api/health`. Keep it on an always-on plan at least until 31 Jan.
+
+Railway gave the live URL at the top of this README with two replicas and Groq. Fly.io or a VPS works the same way with the Dockerfile and environment above.
 
 ### After deploying
 
@@ -249,7 +293,8 @@ Then submit the repo URL and live URL.
 - **LLM presence check is local to the instance.** In a multi-instance Redis deployment, the simulator leader only knows about sockets on itself; if it has no local fans, commentary uses templates even if another instance has fans. Correctness and latency are unaffected.
 - **Replay has no practical cap.** `GET /balls?since=` and WS replay return every ball after `since`. A client asking for `since=0` after weeks will receive a large replay; normal clients send their last `seq`.
 - **PWA offline snapshot.** Service worker caches GET `/api/matches` (NetworkFirst) and the app also writes the scorecard + last 20 balls to localStorage. Offline shows the last saved scorecard, a banner and disables sending chat.
-- **No push notifications.** Not implemented, not claimed.
+- **Wicket push subscriptions are per browser.** Each browser/device that enables alerts adds a row in `push_subscriptions`; expired subscriptions are pruned on 404/410. If VAPID keys are blank the feature is hidden cleanly. Wicket push is fire-and-forget and never delays the ball broadcast.
+- **Voice Ask is browser-native.** Speech recognition uses the browser’s Web Speech service (Chrome/Edge, HTTPS) and is hidden elsewhere; the grounded answer text still comes from the same server API.
 
 ## Project layout
 
@@ -272,9 +317,11 @@ src/server/
   ask.ts                     Ask orchestration
   summary.ts                 Innings highlight generator + persistence
   llm.ts                     Groq/Gemini client, timeout, budget, JSON extraction
+  push.ts                    Web Push (VAPID) subscriptions + wicket fan-out
   repository.ts              Shared SQL queries / row mapping
 src/client/                  React app, hooks, components, Tailwind styles
-public/                      Icons, favicon, PWA assets
+  components/WicketAlertsButton.tsx  Header bell + PushManager opt-in
+public/                      Icons, favicon, PWA assets, push-handler.js (SW push handler)
 tests/                       Vitest unit tests + live contract test
 scripts/loadtest.mjs         50-client WS load/reconnect test
 Dockerfile / docker-compose.yml / render.yaml

@@ -18,6 +18,7 @@ import {
   liveBallForCommentary
 } from './commentary';
 import { generateInningsSummary } from './summary';
+import { sendWicketPush } from './push';
 import type {
   BallMessage,
   InningsEndEvent,
@@ -345,6 +346,21 @@ export class Simulator {
 
     // 1. Ball is published immediately after commit, before any AI work.
     await this.hub.publish(matchIdOut, JSON.stringify(ballMessage));
+
+    // Wicket push notifications are fire-and-forget and never block the feed or AI work.
+    if (ball.isWicket) {
+      void sendWicketPush({
+        seq,
+        dismissed: ball.dismissed ?? ball.batter,
+        wicketType: ball.wicketType ?? 'bowled',
+        bowler: ball.bowler,
+        battingTeamName: scorecard.battingTeam.name,
+        battingTeamShort: scorecard.battingTeam.short,
+        runs: scorecard.runs,
+        wickets: scorecard.wickets,
+        overs: scorecard.overs
+      }).catch((err) => console.error('[push] wicket job failed:', (err as Error).message));
+    }
 
     const sentAt = new Date().toISOString();
 

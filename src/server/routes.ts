@@ -32,6 +32,7 @@ import {
 } from './validation';
 import { askMatch } from './ask';
 import { moderateMessage } from './moderation';
+import { pushConfigured, pushPublicKey, removePushSubscription, savePushSubscription } from './push';
 import type { RealtimeHub } from './hub';
 import type { Simulator } from './simulator';
 import type {
@@ -512,6 +513,44 @@ export function registerRoutes(app: Express, deps: { hub: RealtimeHub; simulator
       const result = await askMatch(input.question, req.user?.id ?? null);
       res.setHeader('X-Answer-Source', result.source);
       res.json({ answer: result.answer });
+    })
+  );
+
+  // -------------------------------------------------------------------------
+  // Wicket push notifications (Web Push / VAPID)
+  // -------------------------------------------------------------------------
+  app.get('/api/push/key', (_req, res) => {
+    res.json({ enabled: pushConfigured(), publicKey: pushPublicKey() });
+  });
+
+  app.post(
+    '/api/push/subscribe',
+    requireAuth,
+    ah(async (req, res) => {
+      const body = (req.body ?? {}) as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
+      const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+      const p256dh = typeof body.keys?.p256dh === 'string' ? body.keys.p256dh.trim() : '';
+      const auth = typeof body.keys?.auth === 'string' ? body.keys.auth.trim() : '';
+      if (!endpoint.startsWith('https://') || endpoint.length > 2000 || p256dh.length < 10 || p256dh.length > 500 || auth.length < 4 || auth.length > 200) {
+        res.status(400).json(errorBody('Invalid push subscription.', 'VALIDATION_ERROR'));
+        return;
+      }
+      await savePushSubscription(req.user!.id, { endpoint, keys: { p256dh, auth } });
+      res.status(201).json({ ok: true });
+    })
+  );
+
+  app.post(
+    '/api/push/unsubscribe',
+    requireAuth,
+    ah(async (req, res) => {
+      const endpoint = typeof (req.body as { endpoint?: unknown })?.endpoint === 'string' ? String((req.body as { endpoint: string }).endpoint) : '';
+      if (!endpoint) {
+        res.status(400).json(errorBody('endpoint is required.', 'VALIDATION_ERROR'));
+        return;
+      }
+      await removePushSubscription(req.user!.id, endpoint);
+      res.json({ ok: true });
     })
   );
 

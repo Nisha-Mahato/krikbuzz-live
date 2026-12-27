@@ -398,3 +398,19 @@ Assume 100,000 concurrent sockets distributed over instances, all on the same li
 - Startup order: migrate → seed users/match → ensure demo state/innings → start event bus/hub → listen → acquire simulator leadership. A second instance waits in a 5 s retry loop; no duplicate simulation.
 - The PWA service worker uses Workbox precache for the app shell and NetworkFirst for `/api/matches*`; the client also saves a localStorage snapshot on every ball so it can render offline even if the service worker is not active yet.
 - Server logs never include tokens, passwords or full LLM prompts. LLM failures log provider status only.
+
+## 11. Bonus features
+
+### Wicket push notifications
+
+- **Opt-in:** `WicketAlertsButton` (header bell) loads `GET /api/push/key`. If VAPID keys are configured and the browser supports Push, it asks for notification permission, subscribes via the service worker `PushManager` and sends `{endpoint, keys}` to `POST /api/push/subscribe`. A second click unsubscribes locally and on the server.
+- **Storage:** `push_subscriptions` stores one row per browser endpoint (`endpoint` unique, `user_id`, `p256dh`, `auth`, `match_id`). It is created by the idempotent migration in `db.ts`.
+- **Send path:** after the ball is committed and published, `simulator.ts` fires `sendWicketPush(...)` without awaiting it. `push.ts` sends a high-urgency Web Push payload (`title`, `body`, `url`, unique `tag`) to every subscription using `web-push`. A 404/410 from the push service deletes that expired subscription; network errors are logged and never reach the ball feed.
+- **Service worker:** `public/push-handler.js` is imported into the Workbox-generated service worker (`workbox.importScripts`). It handles `push` (shows the notification with the app icon) and `notificationclick` (focuses an existing window or opens `/`). Because it is a standard Web Push payload, it also works when the tab is in the background; HTTPS is required in production.
+- **Configuration:** `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`. With blank keys the bell is not rendered and no push calls are made.
+
+### Voice “Ask the match”
+
+- Entirely client-side in `AskPanel.tsx` using `SpeechRecognition` / `webkitSpeechRecognition`.
+- The mic button is rendered only when the browser exposes the API (Chrome/Edge). It listens in `en-IN`, shows interim transcripts in the input, and on the final result calls the same `POST /api/matches/:id/ask` path as typed questions.
+- A voice-originated answer is read aloud with `speechSynthesis` (best-effort; cancelled at the start of the next spoken answer or on unmount). Errors such as denied microphone permission are shown inline; no audio leaves the browser except through the browser’s speech service.

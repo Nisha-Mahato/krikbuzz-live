@@ -83,7 +83,7 @@ export const config = {
 
   llmProvider,
   groqKey,
-  groqModel: process.env.GROQ_MODEL || 'llama-3.1-8b-instant',
+  groqModel: process.env.GROQ_MODEL || 'qwen/qwen3.8-27b',
   groqBaseUrl: process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1',
   geminiKey,
   geminiModel: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
@@ -94,6 +94,10 @@ export const config = {
   llmModerationEnabled: boolEnv('LLM_MODERATION_ENABLED', true),
   llmAskEnabled: boolEnv('LLM_ASK_ENABLED', true),
   llmSummaryEnabled: boolEnv('LLM_SUMMARY_ENABLED', true),
+
+  vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
+  vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || '',
+  vapidSubject: process.env.VAPID_SUBJECT || 'mailto:admin@krikbuzz.dev',
 
   wsHeartbeatMs: intEnv('WS_HEARTBEAT_MS', 15000, 3000, 60000),
   wsMaxBufferedBytes: intEnv('WS_MAX_BUFFERED_BYTES', 2 * 1024 * 1024, 65536, 64 * 1024 * 1024),

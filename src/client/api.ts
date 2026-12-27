@@ -144,3 +144,26 @@ export async function fetchLeaderboard(): Promise<LeaderboardEntry[]> {
 export async function triggerSimulate(token: string): Promise<void> {
   await request('/api/matches/demo/simulate', { method: 'POST', token, body: {} });
 }
+
+export interface PushKeyResponse {
+  enabled: boolean;
+  publicKey: string | null;
+}
+
+export interface PushSubscriptionPayload {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
+export async function fetchPushKey(): Promise<PushKeyResponse> {
+  const { data } = await request<PushKeyResponse>('/api/push/key');
+  return data;
+}
+
+export async function subscribePush(token: string, subscription: PushSubscriptionPayload): Promise<void> {
+  await request('/api/push/subscribe', { method: 'POST', token, body: subscription });
+}
+
+export async function unsubscribePush(token: string, endpoint: string): Promise<void> {
+  await request('/api/push/unsubscribe', { method: 'POST', token, body: { endpoint } });
+}

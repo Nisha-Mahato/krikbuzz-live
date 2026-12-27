@@ -210,6 +210,7 @@ export default function App(): JSX.Element {
     <div className="min-h-screen">
       <Header
         user={auth.user}
+        token={auth.token}
         authReady={auth.ready}
         connection={stream.connection}
         onOpenAuth={openAuth}
